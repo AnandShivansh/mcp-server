@@ -12,10 +12,23 @@ export function registerPipelineYamlResource(server: McpServer, registry: Regist
 
   const template = new ResourceTemplate("pipeline:///{pipelineId}", {
     list: async () => {
+      // Pipeline list requires org + project scope. When the session has no
+      // project configured, calling the API with an empty projectId returns a
+      // guaranteed HTTP 400 ("projectId must not be null"), which counts as a
+      // JSON-RPC error against the resources/list + resources/subscribe SLO and
+      // floods low-traffic clusters with retries. Skip discovery instead —
+      // return no resources rather than issuing a request that can only fail.
+      if (!config.HARNESS_ORG || !config.HARNESS_PROJECT) {
+        log.debug(
+          "Skipping pipeline resource discovery — org/project scope not set",
+          { org_id: config.HARNESS_ORG, project_id: config.HARNESS_PROJECT },
+        );
+        return { resources: [] };
+      }
       try {
         const result = await registry.dispatch(client, pipelineResourceType, "list", {
           org_id: config.HARNESS_ORG,
-          project_id: config.HARNESS_PROJECT ?? "",
+          project_id: config.HARNESS_PROJECT,
           size: 20,
           page: 0,
         }, { tool: "pipeline_yaml_resource" });
